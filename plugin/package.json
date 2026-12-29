@@ -1,6 +1,6 @@
 {
   "name": "@angela_lwh/dsh-archive-purge",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": false,
   "description": "Delete action for archived DeepSeek Harness sessions: permanently removes the session log, its Workspace membership, and its archive mark.",
   "keywords": [
@@ -30,7 +30,8 @@
     "locale"
   ],
   "engines": {
-    "node": ">=22"
+    "node": ">=22",
+    "dsh": ">=0.2.1-rc.3 <0.5.0-0"
   },
   "scripts": {
     "prepublishOnly": "node ../tools/verify-package.mjs && node ../tools/test-host.mjs && node ../tools/test-client.mjs"

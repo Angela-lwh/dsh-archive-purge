@@ -1037,15 +1037,43 @@ async function sweepOrphanSubagents(ctx, settings, signal) {
  * the cache cannot answer (an uncheckpointed Session, a version mismatch, or no
  * cache service at all) and the caller must not guess.
  *
- * @param projections - `ctx.sessionProjectionCache`, when present.
+ * @param projections - the two projection readers, `{ sessionProjections, sessionProjectionCache }`.
  * @param header - the stored Session header.
  * @returns `true`, `false`, or `undefined` when unknown.
  */
 function cachedBlank(projections, header) {
   try {
-    return readBlankValue(projections?.cachedSnapshot?.(header, [BLANK_PROJECTION]))
+    // DSH 0.2.3-alpha.4 moved the zero-I/O read from the cache service's
+    // `cachedSnapshot` to `sessionProjections.getProjectionsFromCache`; the cache
+    // service no longer has a read face. Prefer the current API and fall back to
+    // the old one for Hosts that predate the move.
+    if (typeof projections?.sessionProjections?.getProjectionsFromCache === 'function') {
+      const snapshot = projections.sessionProjections.getProjectionsFromCache(header, [BLANK_PROJECTION], {
+        acceptLowerFormatVersion: true,
+      })
+      const answer = readBlankValue(snapshot)
+      if (answer !== undefined) return answer
+    }
+    return readBlankValue(projections?.sessionProjectionCache?.cachedSnapshot?.(header, [BLANK_PROJECTION]))
   } catch {
     return undefined
+  }
+}
+
+/**
+ * Resolve both projection services the blank read may use.
+ *
+ * `sessionProjections` is the current read face; `sessionProjectionCache` is kept
+ * for Hosts before 0.2.3-alpha.4. Resolved per call, so a service that appears or
+ * goes away with a reload is never cached stale.
+ *
+ * @param ctx - Host context.
+ * @returns the reader pair `cachedBlank` expects.
+ */
+function blankProjections(ctx) {
+  return {
+    sessionProjections: ctx.get('sessionProjections'),
+    sessionProjectionCache: ctx.get('sessionProjectionCache'),
   }
 }
 
@@ -1070,7 +1098,7 @@ function projectionBlank(ctx, header) {
     if (session !== undefined) {
       return readBlankValue(ctx.get('sessionProjections')?.snapshot?.(session, [BLANK_PROJECTION]))
     }
-    return cachedBlank(ctx.get('sessionProjectionCache'), header)
+    return cachedBlank(blankProjections(ctx), header)
   } catch {
     return undefined
   }
@@ -1130,11 +1158,11 @@ function isPinned(registry, sessionId) {
  * unknown one is kept as a candidate so the caller can gate it on the log size.
  *
  * @param index - the Session index, when one could be listed.
- * @param projections - `ctx.sessionProjectionCache`, when present.
+ * @param projections - the projection reader pair from `blankProjections(ctx)`.
  * @param sessions - `ctx.sessions`, when present.
  * @param agents - `ctx.agents`, when present.
  * @param registry - `ctx.workspaceRegistry`.
- * @param options - `{ minAgeMs, now }`.
+ * @param options - `{ minAgeMs, now, confirmedOnly?, draftHolders? }`.
  * @returns the candidates, with their headers and whether a checkpoint vouched for them.
  */
 function blankCandidates(index, projections, sessions, agents, registry, options) {
@@ -1197,7 +1225,7 @@ async function sweepBlankSessions(ctx, settings, signal) {
     return report
   }
   const persistence = ctx.sessionPersistence
-  const candidates = blankCandidates(index, ctx.get('sessionProjectionCache'), ctx.get('sessions'), ctx.get('agents'), ctx.workspaceRegistry, {
+  const candidates = blankCandidates(index, blankProjections(ctx), ctx.get('sessions'), ctx.get('agents'), ctx.workspaceRegistry, {
     minAgeMs: settings.blankMinAgeMs,
     now: Date.now(),
     draftHolders: await readDraftHolders(ctx, settings),
@@ -1481,7 +1509,7 @@ async function listPendingPurge(ctx, settings) {
   }
   const index = await collectSessionIndex(ctx)
   const blanks = settings.sweepBlanks === true
-    ? blankCandidates(index, ctx.get('sessionProjectionCache'), ctx.get('sessions'), ctx.get('agents'), ctx.workspaceRegistry, {
+    ? blankCandidates(index, blankProjections(ctx), ctx.get('sessions'), ctx.get('agents'), ctx.workspaceRegistry, {
       minAgeMs: settings.blankMinAgeMs,
       now: Date.now(),
       // The dialog promises only what a checkpoint already vouches for; the pass itself

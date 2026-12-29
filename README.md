@@ -14,7 +14,7 @@ dsh plugin --profile desktop add @angela_lwh/dsh-archive-purge
 dsh plugin --profile desktop add https://github.com/Angela-lwh/dsh-archive-purge
 ```
 
-装完重启 DSH：宿主半在启动时加载，之后已归档会话的行内 `...` 菜单和悬停区会出现「删除会话」。
+装完重启 DSH（或至少刷新一次页面）：宿主半在启动时加载，浏览器半在页面加载时读取；之后已归档会话的行内 `...` 菜单和悬停区会出现「删除会话」。
 
 ## 限制
 
@@ -25,3 +25,4 @@ dsh plugin --profile desktop add https://github.com/Angela-lwh/dsh-archive-purge
 - 从未发过消息的空白会话（侧边栏本就不显示）**满 24 小时**后才会在启动、新建会话或任意一次删除时自动清理（`blankMinAgeMs` 可调），也不会再出现在 `@` 里；**对话框里还留着未发送草稿的会话永远不会被清理**（浏览器半会把有草稿的会话 id 报给宿主并落盘）。`sweepBlanks` / `filterBlankReferences` 可分别关闭这两项。
 - 浏览器端带一个「长时间挂起后自动重连」的兜底：连接没有心跳，笔记本休眠会让 WebSocket 半开，工作区快照停在旧状态（表现为新会话显示「未分组」、选择器里缺工作区）；页面空闲 30 分钟后的第一次操作会重连一次，重新拉取投影。
 - 只作用于本机 `$DSH_HOME/sessions`，删之前建议自行备份。
+- 兼容范围：DSH `0.2.1-rc.3` 至 `0.4.x`（已在 `engines.dsh` 声明）；Windows 上逐版本验证到 `0.4.1-alpha.1`，macOS 由朋友实测可用，Linux 未验证。

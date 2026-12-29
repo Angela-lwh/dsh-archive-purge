@@ -33,6 +33,8 @@ check(rootManifest.dsh?.manifestVersion === packageManifest.dsh?.manifestVersion
   'root and plugin package.json disagree on dsh.manifestVersion')
 check(JSON.stringify(rootManifest.engines) === JSON.stringify(packageManifest.engines),
   'root and plugin package.json disagree on engines')
+check(typeof packageManifest.engines?.dsh === 'string' && packageManifest.engines.dsh.trim() !== '',
+  'engines.dsh must declare the DSH versions the plugin supports')
 
 /** Every relative path a manifest names has to exist, or the install fails at that step. */
 function expectFile(base, relative, label) {

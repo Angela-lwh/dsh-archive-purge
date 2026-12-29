@@ -51,6 +51,10 @@ function scenario() {
     headers: {},
     /** Session id -> the projection-cache values a checkpointed Session exposes. */
     projections: {},
+    /** Whether the fake Host exposes the current sessionProjections cache read face. */
+    currentProjectionRead: true,
+    /** Calls the current cache read face received, so a test can assert its shape. */
+    projectionReads: [],
     /** Session id -> its stored events, for the authoritative blank check. */
     sessionEvents: {},
     /** Session id -> stored artifact size in bytes; a real log by default. */
@@ -236,6 +240,13 @@ function ctxFor(world) {
             const values = world.projections[session.id]
             return values === undefined ? undefined : { values }
           },
+          ...(world.currentProjectionRead === false ? {} : {
+            getProjectionsFromCache: (header, keys, options) => {
+              world.projectionReads.push({ sessionId: header.id, keys, options })
+              const values = world.projections[header.id]
+              return values === undefined ? undefined : { values }
+            },
+          }),
         }
       }
       if (service === 'sessionReferenceResolver') return world.resolver
@@ -1002,6 +1013,11 @@ async function seedBlank(world, projectSlug, sessionId, { createdAt = Date.now()
   const items = ['session-blank', 'session-used', 'session-unknown'].map((id, index) => ({ record: { header: { id } }, index }))
   const kept = world.resolver.projectedLabels(items).map((item) => item.record.header.id)
   assert.deepEqual(kept, ['session-used', 'session-unknown'], 'only the proven placeholder leaves the reference list')
+  assert.deepEqual(world.projectionReads[0], {
+    sessionId: 'session-blank',
+    keys: ['sessionListMetadata'],
+    options: { acceptLowerFormatVersion: true },
+  }, 'a cold placeholder is asked of sessionProjections.getProjectionsFromCache')
 }
 
 {
@@ -1128,6 +1144,39 @@ async function seedBlank(world, projectSlug, sessionId, { createdAt = Date.now()
   })
   assert.deepEqual(on.blankSessionIds, [sessionId], 'the preview names the placeholder without deleting it')
   assert.equal(existsSync(join(world.root, projectSlug, sessionId)), true, 'reading must not delete')
+  assert.deepEqual(world.projectionReads.at(-1), {
+    sessionId,
+    keys: ['sessionListMetadata'],
+    options: { acceptLowerFormatVersion: true },
+  }, 'the preview uses the current projection read face')
+  await rm(world.root, { recursive: true, force: true })
+}
+
+{
+  // Older Hosts (before 0.2.3-alpha.4) have no sessionProjections cache read face;
+  // both the preview and the `@` filter still answer through the cache's own snapshot.
+  const world = scenario()
+  world.currentProjectionRead = false
+  world.root = await mkdtemp(join(tmpdir(), 'dsh-archive-purge-blank-'))
+  const projectSlug = '--D-Project-demo--'
+  const sessionId = 'session-blank'
+  await seedBlank(world, projectSlug, sessionId)
+  world.pendingFile = join(world.root, 'pending.json')
+  writeFileSync(world.pendingFile, JSON.stringify({ version: 1, sessionIds: [] }), 'utf8')
+  world.resolver = {
+    projectedLabels: (items) => items.map((item) => ({ ...item, label: item.record.header.id, displayTitle: item.record.header.id })),
+  }
+  launch(world, { sweepBlanks: false })
+
+  const preview = await __test.listPendingPurge(ctxFor(world), {
+    sweepBlanks: true,
+    blankMinAgeMs: 0,
+    pendingFile: world.pendingFile,
+  })
+  assert.deepEqual(preview.blankSessionIds, [sessionId], 'the preview falls back to the cache snapshot')
+  const kept = world.resolver.projectedLabels([{ record: { header: { id: sessionId } }, index: 0 }])
+  assert.deepEqual(kept.map((item) => item.record.header.id), [], 'the `@` filter falls back to the cache snapshot too')
+  assert.deepEqual(world.projectionReads, [], 'the old Host is never asked for an API it lacks')
   await rm(world.root, { recursive: true, force: true })
 }
 
